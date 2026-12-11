@@ -440,6 +440,6 @@ shinyUI(tagList(
     )
   ),
 
-  julspecial(figur = "gang_lykta", ljus_farger = c("#c8102e", "#158daf"))
+  sasongspynt(app_namn = "brott")
 
 )) # shinyUI och tagList
