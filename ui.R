@@ -438,6 +438,8 @@ shinyUI(tagList(
       "Samhällsanalys, Region Dalarna &middot; ",
       "<a href='mailto:samhallsanalys@regiondalarna.se'>samhallsanalys@regiondalarna.se</a>"
     )
-  )
+  ),
+
+  julspecial(figur = "gang_lykta", ljus_farger = c("#c8102e", "#158daf"))
 
 )) # shinyUI och tagList
