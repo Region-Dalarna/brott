@@ -85,6 +85,7 @@ forbered_avloppsmatningar <- function(df) {
 # medelvärdet. Används av stapeldiagram/heatmap/linjediagram (via kommun_etikett) - för kartan,
 # som bara har en polygon per kommun, se avlopp_senaste_per_kommun_karta().
 avlopp_senaste_per_kommun <- function(df, substans_vald, enhet_vald) {
+  df <- .avlopp_med_te_kvot(df, substans_vald, enhet_vald)
   df %>%
     filter(substans == substans_vald, enhet == enhet_vald) %>%
     group_by(kommunkod, kommun, kommun_etikett, plats) %>%
@@ -105,6 +106,7 @@ avlopp_senaste_per_kommun <- function(df, substans_vald, enhet_vald) {
 # tidpunkt än standardvalet "senaste" - kommuner som inte provtogs just den säsongen saknas
 # (eller får varde = NA om de har en rad för perioden men inget detekterbart värde).
 avlopp_vid_tidpunkt <- function(df, substans_vald, enhet_vald, period_vald) {
+  df <- .avlopp_med_te_kvot(df, substans_vald, enhet_vald)
   df %>%
     filter(substans == substans_vald, enhet == enhet_vald, period == period_vald) %>%
     group_by(kommunkod, kommun, kommun_etikett, plats) %>%
@@ -138,6 +140,7 @@ avlopp_senaste_per_kommun_karta <- function(df_senaste) {
 # All data för ett ämne/enhet, en rad per kommun(/plats) och säsong - underlag för heatmapen
 # och linjediagrammet över tid.
 avlopp_over_tid <- function(df, substans_vald, enhet_vald) {
+  df <- .avlopp_med_te_kvot(df, substans_vald, enhet_vald)
   df %>%
     filter(substans == substans_vald, enhet == enhet_vald) %>%
     group_by(kommunkod, kommun, kommun_etikett, plats, period, sasongsnyckel) %>%
@@ -199,14 +202,72 @@ avlopp_kontrollvarden <- c(
   )
 )
 
-# Text som visas som underrubrik i diagrammen när ett kontrollvärde är valt, annars NULL.
+# Text som visas som underrubrik i diagrammen när ett kontrollvärde - eller den beräknade
+# T/E-kvoten - är valt, annars NULL.
 avlopp_kontrollvarde_notis <- function(substans) {
+  if (identical(substans, AVLOPP_TE_KVOT)) return(AVLOPP_TE_KVOT_NOTIS)
   if (substans %in% names(avlopp_kontrollvarden)) unname(avlopp_kontrollvarden[substans]) else NULL
 }
 
 # Vilket ämne som fungerar som kontrollvärde-referens för respektive kategori - används för att
 # visa en liten referensgraf vid sidan av huvudvyn (se avlopp_kontroll_amne() i server.R).
 avlopp_kontrollamne_for_kategori <- c(Narkotika = "Kotinin", Doping = "Epitestosteron")
+
+# T/E-kvoten (testosteron delat på epitestosteron) är inget eget uppmätt ämne i databasen,
+# utan ett beräknat mått som används vid dopningskontroll - ett värde över 2,0 är en etablerad
+# indikation på otillåten användning av anabola androgena steroider (AAS). Den visas som ett
+# vanligt "ämne" i Doping-listan (se avlopp_amnesval()), men räknas fram live ur Testosteron-
+# och Epitestosteron-mätningarna av .avlopp_med_te_kvot() nedan, i stället för att lagras.
+AVLOPP_TE_KVOT <- "T/E-kvot (Testosteron/Epitestosteron)"
+AVLOPP_TE_KVOT_GRANS <- 2.0
+
+# T/E-kvoten är ett förhållandetal, inte en halt - de vanliga mg/1000 inv & dygn-etiketterna
+# i tooltips/axlar/legends skulle vara direkt missvisande för den, så varje anropsställe som
+# visar en enhet bredvid värdet växlar via dessa två hjälpfunktioner i stället för att
+# hårdkoda "mg/1000 inv & dygn".
+avlopp_ar_te_kvot <- function(substans) identical(substans, AVLOPP_TE_KVOT)
+
+avlopp_enhet_suffix <- function(substans) if (avlopp_ar_te_kvot(substans)) "" else " mg/1000 inv & dygn"
+
+avlopp_enhet_rubrik <- function(substans, radbrytning = FALSE) {
+  if (avlopp_ar_te_kvot(substans)) return("Kvot (T/E)")
+  if (radbrytning) "mg/1000 inv\n& dygn" else "mg per 1000 inv. & dygn"
+}
+
+AVLOPP_TE_KVOT_NOTIS <- paste(
+  "T/E-kvoten (testosteron delat på epitestosteron) används traditionellt för",
+  "dopningskontroll av enskilda individer. Ett värde över 2,0 är en indikation på",
+  "otillåten användning - men kvoten påverkas även av t.ex. hög alkoholkonsumtion",
+  "och maskerande medel, så ett enskilt högt värde är inte ett bevis i sig."
+)
+
+# Byter ut substans_vald mot T/E-kvoten om det är det som efterfrågats: hämtar Testosteron-
+# och Epitestosteron-raderna var för sig och delar dem på varandra per kommun/plats/period.
+# Resultatet ser ut precis som vilket annat ämne som helst (samma kolumner), så
+# avlopp_senaste_per_kommun()/avlopp_vid_tidpunkt()/avlopp_over_tid() behöver inte veta att
+# det är en beräknad kvot i stället för en mätning. Kommuner/perioder där bara det ena ämnet
+# mättes faller bort (inner_join) - kvoten går inte att räkna ut med bara hälften.
+.avlopp_med_te_kvot <- function(df, substans_vald, enhet_vald) {
+  if (!identical(substans_vald, AVLOPP_TE_KVOT)) return(df)
+
+  gemensamma_kolumner <- c("kommunkod", "kommun", "kommun_etikett", "plats", "period")
+
+  testosteron <- df %>%
+    dplyr::filter(substans == "Testosteron", enhet == enhet_vald) %>%
+    dplyr::select(dplyr::all_of(gemensamma_kolumner), sasongsnyckel, varde_t = varde)
+  epitestosteron <- df %>%
+    dplyr::filter(substans == "Epitestosteron", enhet == enhet_vald) %>%
+    dplyr::select(dplyr::all_of(gemensamma_kolumner), varde_e = varde)
+
+  dplyr::inner_join(testosteron, epitestosteron, by = gemensamma_kolumner) %>%
+    dplyr::mutate(
+      substans = AVLOPP_TE_KVOT,
+      enhet    = enhet_vald,
+      varde    = ifelse(!is.na(varde_t) & !is.na(varde_e) & varde_e > 0, varde_t / varde_e, NA_real_),
+      flagga   = NA_character_
+    ) %>%
+    dplyr::select(-varde_t, -varde_e)
+}
 
 # Bygger choices till ämnesväljaren. Narkotika blir en platt, alfabetisk lista; Doping grupperas
 # i optgroups enligt avlopp_doping_grupper. Kontrollvärden (Kotinin, Epitestosteron) märks ut i
@@ -220,7 +281,15 @@ avlopp_amnesval <- function(amnen_i_data, kategori) {
   if (identical(kategori, "Doping")) {
     grupper <- purrr::map(avlopp_doping_grupper, ~ intersect(.x, amnen_i_data))
     grupper <- purrr::keep(grupper, ~ length(.x) > 0)
-    purrr::map(grupper, ~ setNames(.x, etikett(.x)))
+    grupper <- purrr::map(grupper, ~ setNames(.x, etikett(.x)))
+
+    # T/E-kvoten är inget eget uppmätt ämne utan beräknas live ur Testosteron och
+    # Epitestosteron (se .avlopp_med_te_kvot()) - bara meningsfull att erbjuda om båda
+    # faktiskt mättes i den valda datan.
+    if (all(c("Testosteron", "Epitestosteron") %in% amnen_i_data)) {
+      grupper[["Beräknat mått"]] <- setNames(AVLOPP_TE_KVOT, AVLOPP_TE_KVOT)
+    }
+    grupper
   } else {
     amnen <- sort(amnen_i_data)
     setNames(amnen, etikett(amnen))

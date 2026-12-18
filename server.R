@@ -2389,7 +2389,7 @@ shinyServer(function(input, output, session) {
               } else {
                 paste0(
                   "<b>", plats, ":</b> ",
-                  format(round(varde, 1), big.mark = " ", decimal.mark = ","), " mg/1000 inv & dygn (", period, ")",
+                  format(round(varde, 1), big.mark = " ", decimal.mark = ","), avlopp_enhet_suffix(input$avlopp_substans), " (", period, ")",
                   if (nzchar(flaggor)) paste0(" <span style='color:#ae2d3a'>", flaggor, "</span>") else ""
                 )
               }
@@ -2399,7 +2399,7 @@ shinyServer(function(input, output, session) {
         } else {
           htmltools::HTML(paste0(
             namn, "<br>",
-            "<b>", format(round(varde, 1), big.mark = " ", decimal.mark = ","), "</b> mg/1000 inv & dygn<br>",
+            "<b>", format(round(varde, 1), big.mark = " ", decimal.mark = ","), "</b>", avlopp_enhet_suffix(input$avlopp_substans), "<br>",
             "<i>", period, "</i>",
             if (nzchar(flaggor)) paste0("<br><span style='color:#ae2d3a'>", flaggor, "</span>") else ""
           ))
@@ -2419,7 +2419,7 @@ shinyServer(function(input, output, session) {
       ) %>%
       addLegend(
         "bottomleft", pal = pal, values = ~varde,
-        title = htmltools::HTML(paste0(input$avlopp_substans, "<br><small>mg/1000 inv & dygn</small>")),
+        title = htmltools::HTML(paste0(input$avlopp_substans, "<br><small>", avlopp_enhet_rubrik(input$avlopp_substans), "</small>")),
         labFormat = labelFormat(big.mark = " ", digits = 1),
         className = "info legend kompakt-legend",
         na.label = "Ingen mätning"
@@ -2443,7 +2443,7 @@ shinyServer(function(input, output, session) {
         # ordning kommunerna råkar hamna i på y-axeln.
         period = forcats::fct_reorder(period, sasongsnyckel),
         etikett = paste0(kommun_etikett, ": ", format(round(varde, 1), big.mark = " ", decimal.mark = ","),
-                         " mg/1000 inv & dygn\n", period,
+                         avlopp_enhet_suffix(input$avlopp_substans), "\n", period,
                          ifelse(nzchar(flaggor), paste0("\n", flaggor), ""))
       )
 
@@ -2476,13 +2476,21 @@ shinyServer(function(input, output, session) {
       KALLA_RISE
     }
 
+    # Gränsen 2,0 för T/E-kvoten ritas in som en streckad referenslinje - men bara när det
+    # faktiskt är kvoten som visas, inte för appens vanliga halt-ämnen. "+ NULL" är ett
+    # no-op i ggplot2, så raden kan läggas till ovillkorligen i kedjan nedan.
+    te_grans_linje <- if (avlopp_ar_te_kvot(input$avlopp_substans)) {
+      geom_hline(yintercept = AVLOPP_TE_KVOT_GRANS, linetype = "dashed", color = "#ae2d3a", linewidth = 0.6)
+    } else NULL
+
     p <- ggplot(plot_data, aes(x = kommun_etikett, y = varde, fill = period)) +
       geom_col_interactive(aes(tooltip = etikett, data_id = kommun_etikett)) +
       coord_flip() +
+      te_grans_linje +
       scale_fill_viridis_d(name = "Tidpunkt", end = 0.85) +
       scale_y_continuous(breaks = scales::pretty_breaks(n = 5),
                          labels = function(x) format(x, big.mark = " ", scientific = FALSE)) +
-      labs(x = NULL, y = "mg per 1000 inv. & dygn",
+      labs(x = NULL, y = avlopp_enhet_rubrik(input$avlopp_substans),
            title = rubrik,
            subtitle = avlopp_kontrollvarde_notis(input$avlopp_substans),
            caption = bildtext) +
@@ -2526,7 +2534,7 @@ shinyServer(function(input, output, session) {
         etikett = paste0(kommun_etikett, ", ", period, ": ",
                          ifelse(is.na(varde), "ingen mätning",
                                 paste0(format(round(varde, 1), big.mark = " ", decimal.mark = ","),
-                                       " mg/1000 inv & dygn")),
+                                       avlopp_enhet_suffix(input$avlopp_substans))),
                          ifelse(nzchar(flaggor), paste0("\n", flaggor), ""))
       )
 
@@ -2538,7 +2546,7 @@ shinyServer(function(input, output, session) {
       geom_tile_interactive(aes(tooltip = etikett, data_id = paste(kommun_etikett, period)),
                             color = "#d9d9d9", linewidth = 0.5) +
       scale_fill_gradient(low = "#eaf4f8", high = "#0f7090", na.value = "#e8e8e8",
-                         name = "mg/1000 inv\n& dygn") +
+                         name = avlopp_enhet_rubrik(input$avlopp_substans, radbrytning = TRUE)) +
       labs(x = NULL, y = NULL,
            title = paste0(input$avlopp_substans, " – utveckling över tid, per säsong"),
            subtitle = avlopp_kontrollvarde_notis(input$avlopp_substans),
@@ -2587,7 +2595,7 @@ shinyServer(function(input, output, session) {
         etikett = paste0(kommun_etikett, ", ", period, ": ",
                          ifelse(is.na(varde), "ingen mätning",
                                 paste0(format(round(varde, 1), big.mark = " ", decimal.mark = ","),
-                                       " mg/1000 inv & dygn")),
+                                       avlopp_enhet_suffix(input$avlopp_substans))),
                          ifelse(nzchar(flaggor), paste0("\n", flaggor), ""))
       )
 
@@ -2619,17 +2627,34 @@ shinyServer(function(input, output, session) {
       farger[fokus] <- "#0f7090"
       color_scale <- scale_color_manual(values = farger, breaks = fokus, name = NULL)
     } else {
-      color_scale <- scale_color_viridis_d(end = 0.85, name = NULL)
+      # Kvalitativ palett i stället för viridis trunkerad till 0-85% - den klämde ihop
+      # flertalet kommuner i samma mörka lila/blå-klunga och gjorde dem svåra att skilja
+      # åt. "Paired" ger tydligt distinkta kulörer för upp till 12 kategorier; räcker
+      # kommunerna inte till (fler än 12) faller den tillbaka på full viridis-skala.
+      nivaer <- length(alla_kommuner)
+      if (nivaer <= 12) {
+        farger <- RColorBrewer::brewer.pal(max(nivaer, 3), "Paired")[seq_len(nivaer)]
+        color_scale <- scale_color_manual(values = setNames(farger, alla_kommuner), name = NULL)
+      } else {
+        color_scale <- scale_color_viridis_d(name = NULL)
+      }
     }
+
+    # Samma streckade referenslinje vid T/E-gränsen 2,0 som i stapeldiagrammet, se motiveringen
+    # där - bara synlig när det är T/E-kvoten som visas.
+    te_grans_linje <- if (avlopp_ar_te_kvot(input$avlopp_substans)) {
+      geom_hline(yintercept = AVLOPP_TE_KVOT_GRANS, linetype = "dashed", color = "#ae2d3a", linewidth = 0.6)
+    } else NULL
 
     p <- ggplot(plot_data, aes(x = period, y = varde, group = segment, color = kommun_etikett)) +
       geom_line(linewidth = 1, na.rm = TRUE) +
       geom_point_interactive(aes(tooltip = etikett, data_id = paste(kommun_etikett, period)),
                              size = 2, na.rm = TRUE) +
+      te_grans_linje +
       color_scale +
       scale_y_continuous(breaks = scales::pretty_breaks(n = 5),
                          labels = function(x) format(x, big.mark = " ", scientific = FALSE)) +
-      labs(x = NULL, y = "mg per 1000 inv. & dygn",
+      labs(x = NULL, y = avlopp_enhet_rubrik(input$avlopp_substans),
            title = paste0(input$avlopp_substans, " – utveckling över tid, per säsong"),
            subtitle = avlopp_kontrollvarde_notis(input$avlopp_substans),
            caption = KALLA_RISE) +

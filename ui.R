@@ -303,7 +303,8 @@ shinyUI(tagList(
                              tags$li("Varje mätpunkt avser ett enskilt mättillfälle under angiven säsong - inte en period eller ett snitt."),
                              tags$li("Resultaten är ögonblicksbilder. Dra inte för stora slutsatser utan lokal kännedom om förhållandena i kommunen."),
                              tags$li("Jämförelser mellan kommuner bör göras med försiktighet, eftersom lokala faktorer (t.ex. befolkning, avloppsflöde, nederbörd) påverkar resultatet."),
-                             tags$li("Värden går inte att jämföra mellan olika ämnen. En “dos” skiljer sig i mängd mellan preparat, t.ex. cannabis 125 mg, amfetamin 30 mg och kokain 100 mg (enligt EMCDDA)."),
+                             tags$li("Värden går inte att jämföra mellan olika ämnen. En “dos” skiljer sig i mängd mellan preparat, t.ex. cannabis 125 mg, amfetamin 30 mg och kokain 100 mg (enligt EUDA)."),
+                             tags$li("En metabolit är ett ämne som bildas när kroppen bryter ner (metaboliserar) en substans - det är alltså nedbrytningsprodukten, inte substansen själv, som mäts i avloppsvattnet."),
                              tags$li("En lucka i diagrammen betyder att ämnet inte gick att detektera eller kvantifiera i just det provet - inte att halten var noll.")
                            )
                        ),
